@@ -44,16 +44,34 @@ supported.vendorpatchlevels=
 
 ### AnyKernel install
 ## boot shell variables
-block=boot;
-is_slot_device=auto;
-ramdisk_compression=auto;
-patch_vbmeta_flag=auto;
+BLOCK=boot;
+IS_SLOT_DEVICE=auto;
+RAMDISK_COMPRESSION=auto;
+PATCH_VBMETA_FLAG=auto;
+NO_MAGISK_CHECK=1;
+
+# 修复 Android 17 Recovery 下 /system bind-mount 导致 getprop 失效、且 SM8550 槽位在 /proc/bootconfig 而非 /proc/cmdline 的问题
+if [ -z "$(getprop ro.boot.slot_suffix 2>/dev/null)" ]; then
+  _ak_slot=$(grep -oE 'androidboot\.slot_suffix[[:space:]]*=[[:space:]]*"?_[ab]"?' /proc/bootconfig 2>/dev/null | sed -E 's/.*(_[ab]).*/\1/' | head -n1);
+  [ "$_ak_slot" ] || _ak_slot=$(grep -oE 'androidboot\.slot[[:space:]]*=[[:space:]]*"?[ab]"?' /proc/bootconfig 2>/dev/null | sed -E 's/.*([ab])"?$/_\1/' | head -n1);
+  [ "$_ak_slot" ] || _ak_slot=$(grep -o 'androidboot.slot_suffix=[^ ]*' /proc/cmdline 2>/dev/null | cut -d= -f2 | head -n1);
+  [ "$_ak_slot" ] || _ak_slot=$(mount 2>/dev/null | grep -oE '/dev/block/mapper/system_[ab]|system_[ab]' | head -n1 | sed -E 's/.*(_[ab]).*/\1/');
+  [ "$_ak_slot" ] || _ak_slot=$(grep -oE '/dev/block/[^ ]*/boot_[ab]' /etc/recovery.fstab /etc/fstab 2>/dev/null | head -n1 | sed -E 's/.*(_[ab]).*/\1/');
+  if [ "$_ak_slot" ]; then
+    getprop() {
+      case "$1" in
+        ro.boot.slot_suffix) echo "$_ak_slot";;
+        *) command getprop "$@" 2>/dev/null;;
+      esac;
+    }
+  fi;
+fi;
 
 # import functions/variables and setup patching - see for reference (DO NOT REMOVE)
 . tools/ak3-core.sh;
 
 # GKI / init_boot 设备适配 (OnePlus Ace 3 / 12R 为 GKI 架构，ramdisk 位于 init_boot)
-if [ -L "/dev/block/bootdevice/by-name/init_boot_a" ] || [ -L "/dev/block/by-name/init_boot_a" ]; then
+if [ -e "/dev/block/bootdevice/by-name/init_boot$SLOT" ] || [ -e "/dev/block/by-name/init_boot$SLOT" ] || [ -L "/dev/block/bootdevice/by-name/init_boot_a" ] || [ -L "/dev/block/by-name/init_boot_a" ]; then
     split_boot;
     flash_boot;
 else
